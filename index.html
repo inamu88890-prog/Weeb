@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web By Inam</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background: #0a0a0a;
+            color: white;
+        }
+
+        .toolbar {
+            background: #111;
+            padding: 8px 12px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            border-bottom: 1px solid #222;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        .logo {
+            font-size: 24px;
+            font-weight: 700;
+            background: linear-gradient(90deg, #00bfff, #00ffaa);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .nav-buttons button {
+            background: #222;
+            color: white;
+            border: none;
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            font-size: 20px;
+            cursor: pointer;
+        }
+
+        .nav-buttons button:hover { background: #333; transform: scale(1.05); }
+        .nav-buttons button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .address-container {
+            flex: 1;
+            max-width: 720px;
+            background: #1f1f1f;
+            border-radius: 50px;
+            display: flex;
+            align-items: center;
+            padding: 6px 20px;
+        }
+
+        .address-container input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: white;
+            font-size: 16px;
+        }
+
+        .go-button {
+            background: #00bfff;
+            color: white;
+            border: none;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 18px;
+        }
+
+        .quick-btn {
+            padding: 10px 20px;
+            border-radius: 50px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            color: white;
+        }
+        .google { background: #4285f4; }
+        .youtube { background: #ff0000; }
+
+        .browser-frame {
+            flex: 1;
+            border: none;
+            background: white;
+        }
+
+        .status-bar {
+            background: #111;
+            color: #888;
+            font-size: 13px;
+            padding: 6px 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .error-msg {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            padding: 20px 40px;
+            border-radius: 12px;
+            color: #ff5555;
+            text-align: center;
+            display: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="toolbar">
+        <div class="logo">🌐 Web By Inam</div>
+
+        <div class="nav-buttons">
+            <button id="back-btn" onclick="goBack()" title="Back">⬅️</button>
+            <button id="forward-btn" onclick="goForward()" title="Forward">➡️</button>
+            <button onclick="reloadPage()" title="Reload">🔄</button>
+            <button onclick="goHome()" title="Home">🏠</button>
+        </div>
+
+        <div class="address-container">
+            <input type="text" id="address-bar" placeholder="Search Google or type any URL..." 
+                   onkeydown="if(event.key === 'Enter') goToPage()">
+            <button class="go-button" onclick="goToPage()">→</button>
+        </div>
+
+        <button class="quick-btn google" onclick="openGoogle()">🔍 Google</button>
+        <button class="quick-btn youtube" onclick="openYoutube()">▶️ YouTube</button>
+    </div>
+
+    <iframe id="browser-frame" class="browser-frame"></iframe>
+
+    <div class="status-bar">
+        <span id="status-text">Ready • Web By Inam v1.2</span>
+        <span id="url-display" style="max-width:400px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+    </div>
+
+    <div id="error-msg" class="error-msg">
+        <strong>Proxy Error</strong><br>
+        Could not load the page.<br>
+        Try again or use a different network/VPN.
+    </div>
+
+    <script>
+        const iframe = document.getElementById('browser-frame');
+        const addressBar = document.getElementById('address-bar');
+        const statusText = document.getElementById('status-text');
+        const urlDisplay = document.getElementById('url-display');
+        const errorMsg = document.getElementById('error-msg');
+
+        let historyStack = [];
+        let currentIndex = -1;
+
+        // Multiple proxy fallbacks (corsproxy.io is currently very stable)
+        const PROXIES = [
+            "https://corsproxy.io/?",
+            "https://api.allorigins.win/raw?url=",   // fallback
+            "https://cors.bridged.cc/"               // another reliable one
+        ];
+
+        let currentProxyIndex = 0;
+
+        function getProxiedUrl(targetUrl) {
+            const base = PROXIES[currentProxyIndex];
+            return base + encodeURIComponent(targetUrl);
+        }
+
+        function tryNextProxy() {
+            currentProxyIndex = (currentProxyIndex + 1) % PROXIES.length;
+            console.log(`Trying next proxy: ${PROXIES[currentProxyIndex]}`);
+        }
+
+        function navigate(url) {
+            errorMsg.style.display = 'none';
+            let fullUrl = url.trim();
+            if (!fullUrl) {
+                loadHome();
+                return;
+            }
+
+            if (!fullUrl.startsWith('http')) {
+                if (fullUrl.includes(' ') || !fullUrl.includes('.')) {
+                    fullUrl = 'https://www.google.com/search?q=' + encodeURIComponent(fullUrl);
+                } else {
+                    fullUrl = 'https://' + fullUrl;
+                }
+            }
+
+            const proxied = getProxiedUrl(fullUrl);
+            iframe.src = proxied;
+            addressBar.value = fullUrl;
+            urlDisplay.textContent = fullUrl.length > 55 ? fullUrl.substring(0, 52) + '...' : fullUrl;
+            statusText.textContent = `Loading via proxy...`;
+
+            // Update history
+            historyStack = historyStack.slice(0, currentIndex + 1);
+            historyStack.push(fullUrl);
+            currentIndex++;
+            updateNavButtons();
+        }
+
+        function loadHome() {
+            const homeHTML = `
+                <style>
+                    body { margin:0; height:100vh; background:linear-gradient(135deg,#0a0a0a,#1a1a2e); 
+                           display:flex; flex-direction:column; align-items:center; justify-content:center; 
+                           color:white; font-family:Inter,sans-serif; text-align:center; }
+                    .title { font-size:4.8rem; font-weight:700; background:linear-gradient(90deg,#00bfff,#00ffaa);
+                             -webkit-background-clip:text; -webkit-text-fill-color:transparent; margin-bottom:10px; }
+                    .subtitle { font-size:1.7rem; margin-bottom:60px; opacity:0.9; }
+                    .cards { display:flex; gap:50px; }
+                    .card { background:rgba(255,255,255,0.08); padding:35px 55px; border-radius:24px; 
+                            width:280px; cursor:pointer; transition:0.3s; border:1px solid rgba(255,255,255,0.1); }
+                    .card:hover { transform:translateY(-15px); box-shadow:0 25px 50px rgba(0,191,255,0.35); }
+                </style>
+                <body>
+                    <div class="title">Web By Inam</div>
+                    <div class="subtitle">Fully functional browser with Google & YouTube built-in</div>
+                    <div class="cards">
+                        <div class="card" style="color:#4285f4" onclick="parent.openGoogle()">
+                            🔍<br><strong>Google</strong><br><small>Search anything</small>
+                        </div>
+                        <div class="card" style="color:#ff0000" onclick="parent.openYoutube()">
+                            ▶️<br><strong>YouTube</strong><br><small>Watch videos</small>
+                        </div>
+                    </div>
+                </body>`;
+
+            iframe.src = 'data:text/html,' + encodeURIComponent(homeHTML);
+            addressBar.value = '';
+            urlDisplay.textContent = 'Home • Web By Inam';
+            statusText.textContent = '✅ Ready';
+        }
+
+        window.openGoogle = () => navigate('https://www.google.com');
+        window.openYoutube = () => navigate('https://www.youtube.com');
+
+        window.goToPage = () => {
+            const val = addressBar.value.trim();
+            if (val) navigate(val);
+            else loadHome();
+        };
+
+        window.goBack = () => {
+            if (currentIndex > 0) {
+                currentIndex--;
+                navigate(historyStack[currentIndex]);
+            }
+        };
+
+        window.goForward = () => {
+            if (currentIndex < historyStack.length - 1) {
+                currentIndex++;
+                navigate(historyStack[currentIndex]);
+            }
+        };
+
+        window.reloadPage = () => {
+            if (iframe.src) iframe.src = iframe.src;
+        };
+
+        window.goHome = loadHome;
+
+        function updateNavButtons() {
+            document.getElementById('back-btn').disabled = currentIndex <= 0;
+            document.getElementById('forward-btn').disabled = currentIndex >= historyStack.length - 1;
+        }
+
+        iframe.onload = function() {
+            statusText.textContent = '✅ Ready';
+            // Hide error if page loaded successfully
+            errorMsg.style.display = 'none';
+        };
+
+        // Show error if proxy fails
+        iframe.onerror = function() {
+            statusText.textContent = 'Proxy failed';
+            errorMsg.style.display = 'block';
+            tryNextProxy();   // switch proxy for next attempt
+        };
+
+        // Start the browser
+        window.onload = () => {
+            console.log('%c🚀 Web By Inam v1.2 (Improved Proxy) Started Successfully!', 'color:#00bfff; font-size:16px; font-weight:700');
+            loadHome();
+        };
+    </script>
+</body>
+</html>
